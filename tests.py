@@ -70,6 +70,31 @@ def get_poppler_path():
 
 
 class PDFConversionMethods(unittest.TestCase):
+    @unittest.skipIf(not POPPLER_INSTALLED, "Poppler is not installed!")
+    def test_hyphen_prefixed_pdf_paths(self):
+        source = os.path.abspath("./tests/test.pdf")
+        cwd = os.getcwd()
+        with TemporaryDirectory() as directory:
+            shutil.copyfile(source, os.path.join(directory, "-v"))
+            try:
+                os.chdir(directory)
+                for path in ("-v", "./-v", pathlib.Path("-v")):
+                    with self.subTest(path=path, operation="pdfinfo"):
+                        self.assertEqual(pdfinfo_from_path(path)["Pages"], 1)
+                    for use_pdftocairo in (False, True):
+                        with self.subTest(path=path, use_pdftocairo=use_pdftocairo):
+                            images = convert_from_path(
+                                path, dpi=30, use_pdftocairo=use_pdftocairo
+                            )
+                            try:
+                                self.assertEqual(len(images), 1)
+                                self.assertGreater(images[0].width, 0)
+                            finally:
+                                for image in images:
+                                    image.close()
+            finally:
+                os.chdir(cwd)
+
     @profile
     @unittest.skipIf(not POPPLER_INSTALLED, "Poppler is not installed!")
     def test_conversion_from_bytes(self):
@@ -179,8 +204,8 @@ class PDFConversionMethods(unittest.TestCase):
     @profile
     @unittest.skipIf(not POPPLER_INSTALLED, "Poppler is not installed!")
     @unittest.skipIf(
-        "CIRCLECI" in os.environ and os.environ["CIRCLECI"] == "true",
-        "Skipping this test on CircleCI.",
+        os.environ.get("CI") == "true",
+        "Skipping this test on CI.",
     )
     def test_conversion_from_bytes_241(self):  # pragma: no cover
         start_time = time.time()
@@ -196,8 +221,8 @@ class PDFConversionMethods(unittest.TestCase):
     @profile
     @unittest.skipIf(not POPPLER_INSTALLED, "Poppler is not installed!")
     @unittest.skipIf(
-        "CIRCLECI" in os.environ and os.environ["CIRCLECI"] == "true",
-        "Skipping this test on CircleCI.",
+        os.environ.get("CI") == "true",
+        "Skipping this test on CI.",
     )
     def test_conversion_from_path_241(self):  # pragma: no cover
         start_time = time.time()
@@ -212,8 +237,8 @@ class PDFConversionMethods(unittest.TestCase):
     @profile
     @unittest.skipIf(not POPPLER_INSTALLED, "Poppler is not installed!")
     @unittest.skipIf(
-        "CIRCLECI" in os.environ and os.environ["CIRCLECI"] == "true",
-        "Skipping this test on CircleCI.",
+        os.environ.get("CI") == "true",
+        "Skipping this test on CI.",
     )
     def test_conversion_from_bytes_using_dir_241(self):  # pragma: no cover
         start_time = time.time()
@@ -233,8 +258,8 @@ class PDFConversionMethods(unittest.TestCase):
     @profile
     @unittest.skipIf(not POPPLER_INSTALLED, "Poppler is not installed!")
     @unittest.skipIf(
-        "CIRCLECI" in os.environ and os.environ["CIRCLECI"] == "true",
-        "Skipping this test on CircleCI.",
+        os.environ.get("CI") == "true",
+        "Skipping this test on CI.",
     )
     def test_conversion_from_path_using_dir_241(self):  # pragma: no cover
         start_time = time.time()
@@ -786,8 +811,8 @@ class PDFConversionMethods(unittest.TestCase):
 
     @profile
     @unittest.skipIf(
-        "CIRCLECI" in os.environ and os.environ["CIRCLECI"] == "true",
-        "Skipping this test on CircleCI.",
+        os.environ.get("CI") == "true",
+        "Skipping this test on CI.",
     )
     @unittest.skipIf(not POPPLER_INSTALLED, "Poppler is not installed!")
     def test_conversion_from_bytes_241_with_4_threads(self):  # pragma: no cover
@@ -803,8 +828,8 @@ class PDFConversionMethods(unittest.TestCase):
 
     @profile
     @unittest.skipIf(
-        "CIRCLECI" in os.environ and os.environ["CIRCLECI"] == "true",
-        "Skipping this test on CircleCI.",
+        os.environ.get("CI") == "true",
+        "Skipping this test on CI.",
     )
     @unittest.skipIf(not POPPLER_INSTALLED, "Poppler is not installed!")
     def test_conversion_from_path_241_with_4_threads(self):  # pragma: no cover
@@ -819,8 +844,8 @@ class PDFConversionMethods(unittest.TestCase):
 
     @profile
     @unittest.skipIf(
-        "CIRCLECI" in os.environ and os.environ["CIRCLECI"] == "true",
-        "Skipping this test on CircleCI.",
+        os.environ.get("CI") == "true",
+        "Skipping this test on CI.",
     )
     @unittest.skipIf(not POPPLER_INSTALLED, "Poppler is not installed!")
     def test_conversion_from_bytes_using_dir_241_with_4_threads(
@@ -842,8 +867,8 @@ class PDFConversionMethods(unittest.TestCase):
 
     @profile
     @unittest.skipIf(
-        "CIRCLECI" in os.environ and os.environ["CIRCLECI"] == "true",
-        "Skipping this test on CircleCI.",
+        os.environ.get("CI") == "true",
+        "Skipping this test on CI.",
     )
     @unittest.skipIf(not POPPLER_INSTALLED, "Poppler is not installed!")
     def test_conversion_from_path_using_dir_241_with_4_threads(

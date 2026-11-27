@@ -1,5 +1,5 @@
 # pdf2image
-[![CircleCI](https://circleci.com/gh/Belval/pdf2image/tree/master.svg?style=svg)](https://circleci.com/gh/Belval/pdf2image/tree/master) [![PyPI version](https://badge.fury.io/py/pdf2image.svg)](https://badge.fury.io/py/pdf2image) [![codecov](https://codecov.io/gh/Belval/pdf2image/branch/master/graph/badge.svg)](https://codecov.io/gh/Belval/pdf2image) [![Downloads](https://pepy.tech/badge/pdf2image/month)](https://pepy.tech/project/pdf2image) [![GitHub CI](https://github.com/Belval/pdf2image/actions/workflows/documentation.yml/badge.svg)](https://belval.github.io/pdf2image)
+[![Tests](https://github.com/Belval/pdf2image/actions/workflows/tests.yml/badge.svg)](https://github.com/Belval/pdf2image/actions/workflows/tests.yml) [![PyPI version](https://badge.fury.io/py/pdf2image.svg)](https://badge.fury.io/py/pdf2image) [![codecov](https://codecov.io/gh/Belval/pdf2image/branch/master/graph/badge.svg)](https://codecov.io/gh/Belval/pdf2image) [![Downloads](https://pepy.tech/badge/pdf2image/month)](https://pepy.tech/project/pdf2image) [![GitHub CI](https://github.com/Belval/pdf2image/actions/workflows/documentation.yml/badge.svg)](https://belval.github.io/pdf2image)
 
 A python (3.7+) module that wraps pdftoppm and pdftocairo to convert PDF to a PIL Image object
 
@@ -9,7 +9,7 @@ A python (3.7+) module that wraps pdftoppm and pdftocairo to convert PDF to a PI
 
 ### Windows
 
-Windows users will have to build or download poppler for Windows. I recommend [@oschwartz10612 version](https://github.com/oschwartz10612/poppler-windows/releases/) which is the most up-to-date. You will then have to add the `bin/` folder to [PATH](https://www.architectryan.com/2018/03/17/add-to-the-path-on-windows-10/) or use `poppler_path = r"C:\path\to\poppler-xx\bin" as an argument` in `convert_from_path`.
+Windows users will have to build or download poppler for Windows. I recommend [@oschwartz10612 version](https://github.com/oschwartz10612/poppler-windows/releases/) which is the most up-to-date. You will then have to add the `bin/` folder to [PATH](https://www.architectryan.com/2018/03/17/add-to-the-path-on-windows-10/) or use `poppler_path=r"C:\path\to\poppler-xx\bin"` as an argument in `convert_from_path`.
 
 ### Mac
 
@@ -78,7 +78,7 @@ Here are the definitions:
 - Fix console opening on Windows (Thank you @OhMyAgnes!)
 - Add `timeout` parameter which raises `PDFPopplerTimeoutError` after the given number of seconds.
 - Add `use_pdftocairo` parameter which forces `pdf2image` to use `pdftocairo`. Should improve performance.
-- Fixed a bug where using `pdf2image` with multiple threads (but not multiple processes) would cause and exception
+- Fixed a bug where using `pdf2image` with multiple threads (but not multiple processes) would cause an exception
 - `jpegopt` parameter allows for tuning of the output JPEG when using `fmt="jpeg"` (`-jpegopt` in pdftoppm CLI) (Thank you @abieler)
 - `pdfinfo_from_path` and `pdfinfo_from_bytes` which expose the output of the pdfinfo CLI
 - `paths_only` parameter will return image paths instead of Image objects, to prevent OOM when converting a big PDF
@@ -101,4 +101,4 @@ Here are the definitions:
 ## Limitations / known issues
 
 - A relatively big PDF will use up all your memory and cause the process to be killed (unless you use an output folder)
-- Sometimes fail read pdf signed using DocuSign, [Solution for DocuSign issue.](docs/installation.md)
+- Sometimes fail read pdf signed using DocuSign, [Solution for DocuSign issue.](docs/known_issues.md)
