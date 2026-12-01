@@ -35,4 +35,4 @@ Got it? Now by default `pdf2image` uses PPM as its file format. While the logic 
 
 Supported file formats are jpeg, png, tiff and ppm.
 
-For a more in depth description of every parameters, see the [reference page](./reference.md).
+For a more in depth description of every parameters, see the [reference page](reference).
