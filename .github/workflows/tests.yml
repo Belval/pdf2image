@@ -34,12 +34,12 @@ jobs:
 
       # GitHub Actions sets CI=true, which skips the slow 241-page tests
       - name: Test with Poppler
-        run: python -m coverage run tests.py
+        run: python -m coverage run -m unittest discover
 
       - name: Test without Poppler
         run: |
           sudo apt-get remove -y poppler-utils
-          python -m coverage run -a tests.py
+          python -m coverage run -a -m unittest discover
 
       - name: Generate coverage report
         run: python -m coverage xml
