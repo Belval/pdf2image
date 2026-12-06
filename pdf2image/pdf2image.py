@@ -41,7 +41,7 @@ def convert_from_path(
     first_page: int = None,
     last_page: int = None,
     fmt: str = "ppm",
-    jpegopt: Dict = None,
+    jpegopt: Optional[Dict[str, Any]] = None,
     thread_count: int = 1,
     userpw: str = None,
     ownerpw: str = None,
@@ -52,7 +52,7 @@ def convert_from_path(
     output_file: Any = uuid_generator(),
     poppler_path: Optional[Union[str, PurePath]] = None,
     grayscale: bool = False,
-    size: Union[Tuple, int] = None,
+    size: Optional[Union[Tuple[Optional[int], Optional[int]], Tuple[int], int]] = None,
     paths_only: bool = False,
     use_pdftocairo: bool = False,
     timeout: int = None,
@@ -73,7 +73,7 @@ def convert_from_path(
     :param fmt: Output image format, defaults to "ppm"
     :type fmt: str, optional
     :param jpegopt: jpeg options `quality`, `progressive`, and `optimize` (only for jpeg format), defaults to None
-    :type jpegopt: Dict, optional
+    :type jpegopt: Optional[Dict[str, Any]]
     :param thread_count: How many threads we are allowed to spawn for processing, defaults to 1
     :type thread_count: int, optional
     :param userpw: PDF's password, defaults to None
@@ -95,7 +95,7 @@ def convert_from_path(
     :param grayscale: Output grayscale image(s), defaults to False
     :type grayscale: bool, optional
     :param size: Size of the resulting image(s), uses the Pillow (width, height) standard, defaults to None
-    :type size: Union[Tuple, int], optional
+    :type size: Optional[Union[Tuple[Optional[int], Optional[int]], Tuple[int], int]]
     :param paths_only: Don't load image(s), return paths instead (requires output_folder), defaults to False
     :type paths_only: bool, optional
     :param use_pdftocairo: Use pdftocairo instead of pdftoppm, may help performance, defaults to False
@@ -285,7 +285,7 @@ def convert_from_bytes(
     first_page: int = None,
     last_page: int = None,
     fmt: str = "ppm",
-    jpegopt: Dict = None,
+    jpegopt: Optional[Dict[str, Any]] = None,
     thread_count: int = 1,
     userpw: str = None,
     ownerpw: str = None,
@@ -296,7 +296,7 @@ def convert_from_bytes(
     output_file: Union[str, PurePath] = uuid_generator(),
     poppler_path: Optional[Union[str, PurePath]] = None,
     grayscale: bool = False,
-    size: Union[Tuple, int] = None,
+    size: Optional[Union[Tuple[Optional[int], Optional[int]], Tuple[int], int]] = None,
     paths_only: bool = False,
     use_pdftocairo: bool = False,
     timeout: int = None,
@@ -317,7 +317,7 @@ def convert_from_bytes(
     :param fmt: Output image format, defaults to "ppm"
     :type fmt: str, optional
     :param jpegopt: jpeg options `quality`, `progressive`, and `optimize` (only for jpeg format), defaults to None
-    :type jpegopt: Dict, optional
+    :type jpegopt: Optional[Dict[str, Any]]
     :param thread_count: How many threads we are allowed to spawn for processing, defaults to 1
     :type thread_count: int, optional
     :param userpw: PDF's password, defaults to None
@@ -339,7 +339,7 @@ def convert_from_bytes(
     :param grayscale: Output grayscale image(s), defaults to False
     :type grayscale: bool, optional
     :param size: Size of the resulting image(s), uses the Pillow (width, height) standard, defaults to None
-    :type size: Union[Tuple, int], optional
+    :type size: Optional[Union[Tuple[Optional[int], Optional[int]], Tuple[int], int]]
     :param paths_only: Don't load image(s), return paths instead (requires output_folder), defaults to False
     :type paths_only: bool, optional
     :param use_pdftocairo: Use pdftocairo instead of pdftoppm, may help performance, defaults to False
@@ -390,12 +390,12 @@ def convert_from_bytes(
 
 
 def _build_command(
-    args: List,
+    args: List[str],
     output_folder: str,
     first_page: int,
     last_page: int,
     fmt: str,
-    jpegopt: Dict,
+    jpegopt: Optional[Dict[str, Any]],
     output_file: str,
     userpw: str,
     ownerpw: str,
@@ -403,7 +403,7 @@ def _build_command(
     transparent: bool,
     single_file: bool,
     grayscale: bool,
-    size: Union[int, Tuple[int, int]],
+    size: Optional[Union[Tuple[Optional[int], Optional[int]], Tuple[int], int]],
     hide_annotations: bool,
 ) -> List[str]:
     if use_cropbox:
@@ -479,7 +479,7 @@ def _parse_format(fmt: str, grayscale: bool = False) -> Tuple[str, str, Callable
     return "ppm", "ppm", parse_buffer_to_ppm, False
 
 
-def _parse_jpegopt(jpegopt: Dict) -> str:
+def _parse_jpegopt(jpegopt: Dict[str, Any]) -> str:
     parts = []
     for k, v in jpegopt.items():
         if v is True:
@@ -535,7 +535,7 @@ def pdfinfo_from_path(
     timeout: int = None,
     first_page: int = None,
     last_page: int = None,
-) -> Dict:
+) -> Dict[str, Any]:
     """Function wrapping poppler's pdfinfo utility and returns the result as a dictionary.
 
     :param pdf_path: Path to the PDF that you want to convert
@@ -558,7 +558,7 @@ def pdfinfo_from_path(
     :raises PDFInfoNotInstalledError: Raised if pdfinfo is not installed
     :raises PDFPageCountError: Raised if the output could not be parsed
     :return: Dictionary containing various information on the PDF
-    :rtype: Dict
+    :rtype: Dict[str, Any]
     """
     try:
         # Keep relative filenames such as "-v" from becoming Poppler options.
@@ -629,7 +629,7 @@ def pdfinfo_from_bytes(
     timeout: int = None,
     first_page: int = None,
     last_page: int = None,
-) -> Dict:
+) -> Dict[str, Any]:
     """Function wrapping poppler's pdfinfo utility and returns the result as a dictionary.
 
     :param pdf_bytes: Bytes of the PDF that you want to convert
@@ -649,7 +649,7 @@ def pdfinfo_from_bytes(
     :param last_page: Last page to process before stopping, defaults to None
     :type last_page: int, optional
     :return: Dictionary containing various information on the PDF
-    :rtype: Dict
+    :rtype: Dict[str, Any]
     """
     fh, temp_filename = tempfile.mkstemp()
     try:
