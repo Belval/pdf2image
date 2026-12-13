@@ -304,8 +304,8 @@ def convert_from_bytes(
 ) -> List[Image.Image]:
     """Function wrapping pdftoppm and pdftocairo.
 
-    :param pdf_bytes: Bytes of the PDF that you want to convert
-    :type pdf_bytes: bytes
+    :param pdf_file: Bytes of the PDF that you want to convert
+    :type pdf_file: bytes
     :param dpi: Image quality in DPI (default 200), defaults to 200
     :type dpi: int, optional
     :param output_folder: Write the resulting images to a folder (instead of directly in memory), defaults to None
