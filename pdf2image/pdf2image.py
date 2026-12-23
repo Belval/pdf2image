@@ -111,7 +111,7 @@ def convert_from_path(
     :rtype: List[Image.Image]
     """
 
-    if use_pdftocairo and fmt == "ppm":
+    if use_pdftocairo and fmt.lower() in ("ppm", ".ppm"):
         fmt = "png"
 
     # We make sure that if passed arguments are Path objects, they're converted to strings
