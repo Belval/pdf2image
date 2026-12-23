@@ -1680,6 +1680,21 @@ class PDFConversionMethods(unittest.TestCase):
 
     @profile
     @unittest.skipIf(not POPPLER_INSTALLED, "Poppler is not installed!")
+    def test_pdftocairo_ppm_aliases(self):
+        for fmt in ("ppm", ".ppm", "PPM", ".PPM"):
+            with self.subTest(fmt=fmt):
+                images = convert_from_path(
+                    "./tests/test.pdf", fmt=fmt, use_pdftocairo=True
+                )
+                try:
+                    self.assertEqual(len(images), 1)
+                    self.assertEqual(images[0].format, "PNG")
+                finally:
+                    for image in images:
+                        image.close()
+
+    @profile
+    @unittest.skipIf(not POPPLER_INSTALLED, "Poppler is not installed!")
     def test_conversion_from_path_with_use_pdftocairo(self):
         start_time = time.time()
         images_from_path = convert_from_path("./tests/test.pdf", use_pdftocairo=True)
