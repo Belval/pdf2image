@@ -26,6 +26,7 @@ from pdf2image.exceptions import (
     PDFSyntaxError,
     PDFPopplerTimeoutError,
 )
+from pdf2image.generators import counter_generator
 
 from functools import wraps
 
@@ -70,6 +71,12 @@ def get_poppler_path():
 
 
 class PDFConversionMethods(unittest.TestCase):
+    def test_counter_generator_start(self):
+        self.assertEqual(next(counter_generator()), "0001")
+        names = counter_generator("page-", ".png", 2, start=0)
+        self.assertEqual(next(names), "page-00.png")
+        self.assertEqual(next(names), "page-01.png")
+
     @unittest.skipIf(not POPPLER_INSTALLED, "Poppler is not installed!")
     def test_hyphen_prefixed_pdf_paths(self):
         source = os.path.abspath("./tests/test.pdf")
