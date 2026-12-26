@@ -38,9 +38,8 @@ def uuid_generator():
 
 
 @threadsafe
-def counter_generator(prefix="", suffix="", padding_goal=4):
+def counter_generator(prefix="", suffix="", padding_goal=4, start=1):
     """Returns a joined prefix, iteration number, and suffix"""
-    i = 0
     while True:
-        i += 1
-        yield str(prefix) + str(i).zfill(padding_goal) + str(suffix)
+        yield str(prefix) + str(start).zfill(padding_goal) + str(suffix)
+        start += 1
