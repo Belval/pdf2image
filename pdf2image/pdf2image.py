@@ -9,6 +9,8 @@ import tempfile
 import types
 import shutil
 import subprocess
+from collections import deque
+from contextlib import suppress
 from subprocess import Popen, PIPE, TimeoutExpired
 from typing import Any, Union, Tuple, List, Dict, Callable, Optional
 from pathlib import PurePath
@@ -125,9 +127,6 @@ def convert_from_path(
     if isinstance(output_folder, PurePath):
         output_folder = output_folder.as_posix()
 
-    if isinstance(poppler_path, PurePath):
-        poppler_path = poppler_path.as_posix()
-
     page_count = pdfinfo_from_path(
         pdf_path, userpw, ownerpw, poppler_path=poppler_path
     )["Pages"]
@@ -176,8 +175,9 @@ def convert_from_path(
     if first_page > last_page:
         return []
 
+    processes = deque()
+    auto_temp_dir = False
     try:
-        auto_temp_dir = False
         if output_folder is None and use_pdfcairo:
             output_folder = tempfile.mkdtemp()
             auto_temp_dir = True
@@ -190,7 +190,6 @@ def convert_from_path(
 
         reminder = page_count % thread_count
         current_page = first_page
-        processes = []
         for _ in range(thread_count):
             thread_output_file = next(output_file)
 
@@ -227,36 +226,17 @@ def convert_from_path(
             # Update page values
             current_page = current_page + thread_page_count
             reminder -= int(reminder > 0)
-            # Add poppler path to LD_LIBRARY_PATH
-            env = os.environ.copy()
-            if poppler_path is not None:
-                env["LD_LIBRARY_PATH"] = (
-                    poppler_path + ":" + env.get("LD_LIBRARY_PATH", "")
-                )
-            # Spawn the process and save its uuid
-            startupinfo = None
-            if platform.system() == "Windows":
-                # this startupinfo structure prevents a console window from popping up on Windows
-                startupinfo = subprocess.STARTUPINFO()
-                startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-            processes.append(
-                (
-                    thread_output_file,
-                    Popen(
-                        args, env=env, stdout=PIPE, stderr=PIPE, startupinfo=startupinfo
-                    ),
-                )
-            )
+            processes.append((thread_output_file, _spawn_poppler(args, poppler_path)))
 
         images = []
 
-        for uid, proc in processes:
+        while processes:
+            uid, proc = processes[0]
             try:
                 data, err = proc.communicate(timeout=timeout)
             except TimeoutExpired:
-                proc.kill()
-                outs, errs = proc.communicate()
                 raise PDFPopplerTimeoutError("Run poppler timeout.")
+            processes.popleft()
 
             if b"Syntax Error" in err and strict:
                 raise PDFSyntaxError(err.decode("utf8", "ignore"))
@@ -272,6 +252,11 @@ def convert_from_path(
             else:
                 images += parse_buffer_func(data)
     finally:
+        # Only unfinished workers remain, including a failed communicate().
+        # Popen.__exit__ closes the pipes and waits even if kill races with exit.
+        for _, proc in processes:
+            with suppress(OSError), proc:
+                proc.kill()
         if auto_temp_dir:
             shutil.rmtree(output_folder)
 
@@ -495,20 +480,36 @@ def _get_command_path(command: str, poppler_path: Optional[Union[str, PurePath]]
         command = command + ".exe"
 
     if poppler_path is not None:
-        command = os.path.join(poppler_path, command)
+        command = os.path.join(os.fspath(poppler_path), command)
 
     return command
+
+
+def _spawn_poppler(
+    command: List[str], poppler_path: Optional[Union[str, PurePath]]
+) -> Popen:
+    """Start a Poppler tool with its libraries on the child process's search path."""
+    windows = platform.system() == "Windows"
+    env = os.environ.copy()
+    if poppler_path:
+        key = "PATH" if windows else "LD_LIBRARY_PATH"
+        directory = os.fspath(poppler_path)
+        env[key] = directory + os.pathsep + env[key] if env.get(key) else directory
+
+    startupinfo = None
+    if windows:
+        # Prevent the console window from popping up.
+        startupinfo = subprocess.STARTUPINFO()
+        startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+
+    return Popen(command, env=env, stdout=PIPE, stderr=PIPE, startupinfo=startupinfo)
 
 
 def _get_poppler_version(
     command: str, poppler_path: Optional[Union[str, PurePath]] = None, timeout: int = None
 ) -> Tuple[int, int]:
-    command = [_get_command_path(command, poppler_path), "-v"]
-
-    env = os.environ.copy()
-    if poppler_path is not None:
-        env["LD_LIBRARY_PATH"] = poppler_path + ":" + env.get("LD_LIBRARY_PATH", "")
-    proc = Popen(command, env=env, stdout=PIPE, stderr=PIPE)
+    args = [_get_command_path(command, poppler_path), "-v"]
+    proc = _spawn_poppler(args, poppler_path)
 
     try:
         data, err = proc.communicate(timeout=timeout)
@@ -527,7 +528,7 @@ def _get_poppler_version(
 
 
 def pdfinfo_from_path(
-    pdf_path: str,
+    pdf_path: Union[str, bytes, PurePath],
     userpw: str = None,
     ownerpw: str = None,
     poppler_path: Optional[Union[str, PurePath]] = None,
@@ -535,11 +536,12 @@ def pdfinfo_from_path(
     timeout: int = None,
     first_page: int = None,
     last_page: int = None,
+    box: bool = False,
 ) -> Dict:
     """Function wrapping poppler's pdfinfo utility and returns the result as a dictionary.
 
     :param pdf_path: Path to the PDF that you want to convert
-    :type pdf_path: str
+    :type pdf_path: Union[str, bytes, PurePath]
     :param userpw: PDF's password, defaults to None
     :type userpw: str, optional
     :param ownerpw: PDF's owner password, defaults to None
@@ -554,15 +556,20 @@ def pdfinfo_from_path(
     :type first_page: int, optional
     :param last_page: Last page to process before stopping, defaults to None
     :type last_page: int, optional
+    :param box: Include MediaBox, CropBox, BleedBox, TrimBox and ArtBox coordinates.
+        Poppler prefixes the keys with page numbers for page ranges.
+    :type box: bool, optional
     :raises PDFPopplerTimeoutError: Raised after the timeout for the image processing is exceeded
     :raises PDFInfoNotInstalledError: Raised if pdfinfo is not installed
     :raises PDFPageCountError: Raised if the output could not be parsed
     :return: Dictionary containing various information on the PDF
     :rtype: Dict
     """
+    err = b""
     try:
         # Keep relative filenames such as "-v" from becoming Poppler options.
-        if str(pdf_path).startswith("-"):
+        pdf_path = os.fsdecode(pdf_path)
+        if pdf_path.startswith("-"):
             pdf_path = os.path.join(os.curdir, pdf_path)
         command = [_get_command_path("pdfinfo", poppler_path), pdf_path]
 
@@ -581,11 +588,10 @@ def pdfinfo_from_path(
         if last_page:
             command.extend(["-l", str(last_page)])
 
-        # Add poppler path to LD_LIBRARY_PATH
-        env = os.environ.copy()
-        if poppler_path is not None:
-            env["LD_LIBRARY_PATH"] = poppler_path + ":" + env.get("LD_LIBRARY_PATH", "")
-        proc = Popen(command, env=env, stdout=PIPE, stderr=PIPE)
+        if box:
+            command.append("-box")
+
+        proc = _spawn_poppler(command, poppler_path)
 
         try:
             out, err = proc.communicate(timeout=timeout)
@@ -629,6 +635,7 @@ def pdfinfo_from_bytes(
     timeout: int = None,
     first_page: int = None,
     last_page: int = None,
+    box: bool = False,
 ) -> Dict:
     """Function wrapping poppler's pdfinfo utility and returns the result as a dictionary.
 
@@ -648,6 +655,9 @@ def pdfinfo_from_bytes(
     :type first_page: int, optional
     :param last_page: Last page to process before stopping, defaults to None
     :type last_page: int, optional
+    :param box: Include MediaBox, CropBox, BleedBox, TrimBox and ArtBox coordinates.
+        Poppler prefixes the keys with page numbers for page ranges.
+    :type box: bool, optional
     :return: Dictionary containing various information on the PDF
     :rtype: Dict
     """
@@ -665,6 +675,7 @@ def pdfinfo_from_bytes(
             timeout=timeout,
             first_page=first_page,
             last_page=last_page,
+            box=box,
         )
     finally:
         os.close(fh)

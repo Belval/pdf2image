@@ -7,16 +7,22 @@ import unittest
 import time
 import shutil
 import subprocess
+import tracemalloc
 from inspect import signature
-from subprocess import Popen, PIPE
-from tempfile import TemporaryDirectory
+from io import BytesIO
 from multiprocessing.dummy import Pool
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
+from PIL import Image, PngImagePlugin
+
+from pdf2image.pdf2image import _get_poppler_version
 from pdf2image import (
     convert_from_bytes,
     convert_from_path,
+    parsers,
     pdfinfo_from_bytes,
     pdfinfo_from_path,
 )
@@ -64,9 +70,7 @@ def profile(f):
 
 
 def get_poppler_path():
-    return pathlib.Path(
-        Popen(["which", "pdftoppm"], stdout=PIPE).communicate()[0].strip().decode()
-    ).parent
+    return pathlib.Path(shutil.which("pdftoppm")).parent
 
 
 class PDFConversionMethods(unittest.TestCase):
@@ -1787,6 +1791,246 @@ class PDFConversionMethods(unittest.TestCase):
                 time.time() - start_time
             )
         )
+
+    @unittest.skipUnless(POPPLER_INSTALLED, "Poppler is not installed!")
+    def test_pdfinfo_boxes(self):
+        pdf = pathlib.Path("tests/test_241.pdf")
+        directory = get_poppler_path()
+        boxes = ("MediaBox", "CropBox", "BleedBox", "TrimBox", "ArtBox")
+        default = pdfinfo_from_path(pdf, poppler_path=directory)
+        self.assertTrue(set(boxes).isdisjoint(default))
+        info = pdfinfo_from_path(pdf, poppler_path=directory, box=True)
+        self.assertEqual(info["Pages"], 241)
+        self.assertEqual(
+            list(map(float, info["CropBox"].split())), [113.39, 255.12, 498.61, 780.66]
+        )
+        self.assertNotEqual(info["CropBox"], info["MediaBox"])
+
+        ranged = pdfinfo_from_bytes(
+            pdf.read_bytes(),
+            poppler_path=pathlib.PurePath(directory),
+            first_page=1,
+            last_page=2,
+            box=True,
+        )
+        self.assertEqual(ranged["Pages"], 241)
+        for box in boxes:
+            self.assertEqual(ranged["Page    1 " + box], info[box])
+            self.assertIn("Page    2 " + box, ranged)
+            self.assertNotIn("Page    3 " + box, ranged)
+
+    @unittest.skipUnless(POPPLER_INSTALLED, "Poppler is not installed!")
+    def test_poppler_child_environment(self):
+        directory = get_poppler_path()
+        key = "PATH" if os.name == "nt" else "LD_LIBRARY_PATH"
+        original = os.environ.get(key)
+        with patch("pdf2image.pdf2image.Popen", wraps=subprocess.Popen) as popen:
+            pdfinfo_from_path(pathlib.PurePath("tests/test.pdf"), poppler_path=directory)
+            _get_poppler_version("pdftoppm", poppler_path=directory)
+        self.assertEqual(popen.call_count, 2)
+        self.assertEqual(os.environ.get(key), original)
+        for args, kwargs in popen.call_args_list:
+            self.assertTrue(all(isinstance(arg, str) for arg in args[0]))
+            expected = os.pathsep.join(filter(None, [str(directory), original]))
+            self.assertEqual(kwargs["env"][key], expected)
+            if os.name == "nt":
+                startup = kwargs["startupinfo"]
+                self.assertTrue(startup.dwFlags & subprocess.STARTF_USESHOWWINDOW)
+                self.assertEqual(startup.wShowWindow, subprocess.SW_HIDE)
+
+    @unittest.skipUnless(POPPLER_INSTALLED, "Poppler is not installed!")
+    def test_pdfinfo_bytes_path(self):
+        self.assertEqual(pdfinfo_from_path(b"tests/test.pdf")["Pages"], 1)
+
+    def test_pdfinfo_embedded_nul(self):
+        with self.assertRaises(PDFPageCountError) as caught:
+            pdfinfo_from_path("tests/test.pdf\0")
+        self.assertIsInstance(caught.exception.__context__, ValueError)
+
+    @unittest.skipUnless(POPPLER_INSTALLED, "Poppler is not installed!")
+    def test_conversion_reaps_workers_on_parse_error(self):
+        self._check_worker_cleanup(ValueError, "Truncated Netpbm raster")
+
+    @unittest.skipUnless(POPPLER_INSTALLED, "Poppler is not installed!")
+    def test_conversion_reaps_workers_on_communication_error(self):
+        self._check_worker_cleanup(OSError, "interrupted read")
+
+    def _check_worker_cleanup(self, error, message):
+        workers = []
+
+        def fail_read(timeout):
+            self.assertIsNone(workers[1].poll())
+            raise OSError("interrupted read")
+
+        def launch(command, **kwargs):
+            proc = subprocess.Popen(command, **kwargs)
+            if "-r" in command:
+                if not workers and error is OSError:
+                    proc.communicate = fail_read
+                workers.append(proc)
+            return proc
+
+        def parse_truncated(data):
+            # Worker 1 cannot finish writing its multi-MiB raster to an unread pipe.
+            self.assertIsNone(workers[1].poll())
+            return parsers.parse_buffer_to_ppm(data[:-1])
+
+        with patch("pdf2image.pdf2image.Popen", launch), patch(
+            "pdf2image.pdf2image.parse_buffer_to_ppm", parse_truncated
+        ):
+            try:
+                with self.assertRaisesRegex(error, message):
+                    convert_from_path("tests/test_14.pdf", last_page=2, thread_count=2)
+                self.assertEqual(len(workers), 2)
+                for proc in workers:
+                    # Check before polling, which could itself reap the child.
+                    self.assertIsNotNone(proc.returncode)
+                    self.assertTrue(proc.stdout.closed)
+                    self.assertTrue(proc.stderr.closed)
+            finally:
+                for proc in workers:
+                    if proc.returncode is None:
+                        with proc:
+                            proc.kill()
+
+
+class BufferParsers(unittest.TestCase):
+    @staticmethod
+    def encode(fmt, color, **options):
+        out = BytesIO()
+        Image.new("RGB", (32, 24), color).save(out, fmt, **options)
+        return out.getvalue()
+
+    def test_png_embedded_iend(self):
+        metadata = PngImagePlugin.PngInfo()
+        metadata.add_text("comment", "IENDabcdZPNG")
+        first = self.encode("PNG", "red", pnginfo=metadata)
+        second = self.encode("PNG", "blue")
+        images = parsers.parse_buffer_to_png(first + second)
+        self.assertEqual(len(images), 2)
+        self.assertEqual(images[1].getpixel((0, 0)), (0, 0, 255))
+        self.assertEqual(images[0].getpixel((0, 0)), (255, 0, 0))
+        self.assertEqual(images[0].info["comment"], "IENDabcdZPNG")
+
+    def test_jpeg_thumbnail_and_progressive_scans(self):
+        def segment(marker, payload):
+            return marker + (len(payload) + 2).to_bytes(2, "big") + payload
+
+        thumbnail = self.encode("JPEG", "green")
+        first = self.encode("JPEG", "red")
+        second = self.encode("JPEG", "blue", progressive=True)
+        app1 = segment(b"\xff\xe1", b"Exif\0\0II*\0\x08\0\0\0" + b"\0" * 6 + thumbnail)
+        comment = segment(b"\xff\xfe", b"before\xff\xd9after")
+        last_scan = second.rindex(b"\xff\xda")
+        self.assertGreater(last_scan, second.index(b"\xff\xda"))
+        baseline = first[:2] + app1 + first[2:]
+        progressive = second[:last_scan] + comment + second[last_scan:]
+        pages = parsers.parse_buffer_to_jpeg(baseline + progressive)
+        self.assertEqual(len(pages), 2)
+        for page, original in zip(pages, (first, second)):
+            with Image.open(BytesIO(original)) as reference:
+                self.assertEqual(page.tobytes(), reference.tobytes())
+
+    def test_jpeg_fill_before_soi(self):
+        first = self.encode("JPEG", "red")
+        second = self.encode("JPEG", "blue", progressive=True)
+        for data, originals in (
+            (b"\xff\xff" + first, [first]),
+            (first + b"\xff" + second, [first, second]),
+        ):
+            with self.subTest(pages=len(originals)):
+                pages = parsers.parse_buffer_to_jpeg(data)
+                self.assertEqual(len(pages), len(originals))
+                for page, original in zip(pages, originals):
+                    with Image.open(BytesIO(original)) as reference:
+                        self.assertEqual(page.tobytes(), reference.tobytes())
+        with self.assertRaises(ValueError):
+            parsers.parse_buffer_to_jpeg(first + b"\xff\xff")
+
+    def test_netpbm_headers_and_binary_samples(self):
+        for magic, parse, raster, wide, expected in (
+            (b"P5", parsers.parse_buffer_to_pgm, b"\n", b"\x12\x34", 0x1234),
+            (
+                b"P6",
+                parsers.parse_buffer_to_ppm,
+                b"\n# ",
+                b"\0\0\x80\0\xff\xff",
+                (0, 128, 255),
+            ),
+        ):
+            with self.subTest(magic=magic):
+                header = magic + b"\t#" + b"x" * 80 + b"\r\n1#width\r1\v255\r"
+                high = magic + b"\r\n1 1\f65535#maxval\r\n"
+                images = parse(header + raster + high + wide)
+                self.assertEqual(len(images), 2)
+                self.assertEqual(images[1].getpixel((0, 0)), expected)
+                self.assertEqual(images[0].tobytes(), raster)
+
+    def test_netpbm_first_pixel_after_one_separator(self):
+        for header, parse, channels in (
+            (b"P5 1 1 255", parsers.parse_buffer_to_pgm, 1),
+            (b"P6 1 1 255", parsers.parse_buffer_to_ppm, 3),
+        ):
+            for separator in b" \t\r\n\v\f":
+                with self.subTest(header=header, separator=separator):
+                    pixels = [bytes([v]) * channels for v in b"# \n\0"]
+                    prefix = header + bytes([separator])
+                    pages = parse(b"".join(prefix + pixel for pixel in pixels))
+                    self.assertEqual([page.tobytes() for page in pages], pixels)
+            # CR is the delimiter and LF is the first sample, leaving one extra byte.
+            with self.assertRaises(ValueError):
+                parse(header + b"\r\n" + b"x" * channels)
+
+    @unittest.skipIf(tracemalloc.is_tracing(), "Requires isolated allocation tracing")
+    def test_netpbm_long_whitespace(self):
+        data = b"P5" + b" " * (256 * 1024) + b"1 1 255\n#"
+        Image.init()
+        tracemalloc.start()
+        try:
+            (page,) = parsers.parse_buffer_to_pgm(data)
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        self.assertLess(peak, 1024 * 1024)
+        self.assertEqual(page.tobytes(), b"#")
+
+    def test_lazy_pages_release_source_buffer(self):
+        for parse, data in (
+            (parsers.parse_buffer_to_png, self.encode("PNG", "blue")),
+            (parsers.parse_buffer_to_jpeg, self.encode("JPEG", "blue")),
+            (parsers.parse_buffer_to_ppm, b"P6 1 1 255\nabc"),
+            (parsers.parse_buffer_to_pgm, b"P5 1 1 255\na"),
+        ):
+            with self.subTest(parse=parse):
+                stream = bytearray(data * 24)
+                page = parse(stream)[0]
+                # A surviving memoryview prevents the source from being resized.
+                stream.clear()
+                with Image.open(BytesIO(data)) as reference:
+                    self.assertEqual(page.tobytes(), reference.tobytes())
+
+    def test_invalid_lengths(self):
+        for parse, data in (
+            (parsers.parse_buffer_to_png, b"\x89PNG\r\n\x1a\n\0\0\0\x01IENDabcde"),
+            (parsers.parse_buffer_to_jpeg, b"\xff\xd8\xff\xe1\0\x01\xff\xd9"),
+            (parsers.parse_buffer_to_ppm, b"P6 0 1 255\n"),
+            (parsers.parse_buffer_to_pgm, b"P5 1 1 65536\nxx"),
+        ):
+            with self.subTest(parse=parse), self.assertRaises(ValueError):
+                parse(data)
+
+    def test_incomplete_streams(self):
+        for parse, data in (
+            (parsers.parse_buffer_to_png, self.encode("PNG", "blue")),
+            (parsers.parse_buffer_to_jpeg, self.encode("JPEG", "blue")),
+            (parsers.parse_buffer_to_ppm, b"P6 1 1 255\nabc"),
+            (parsers.parse_buffer_to_pgm, b"P5 1 1 255\na"),
+        ):
+            with self.subTest(parse=parse):
+                self.assertEqual(parse(b""), [])
+                for tail in (data[:-1], b"bad magic"):
+                    with self.assertRaises(ValueError):
+                        parse(data + tail)
 
 
 if __name__ == "__main__":
