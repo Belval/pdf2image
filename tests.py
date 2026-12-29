@@ -1665,6 +1665,22 @@ class PDFConversionMethods(unittest.TestCase):
             )
         )
 
+    def test_paths_only_without_output_folder_raises(self):
+        # Without output_folder, paths_only was silently ignored on the
+        # pdftoppm path and returned paths into a deleted temp directory
+        # on the pdftocairo path.
+        with self.assertRaises(ValueError):
+            convert_from_path("./tests/test.pdf", paths_only=True)
+        with self.assertRaises(ValueError):
+            convert_from_path("./tests/test.pdf", fmt="tiff", paths_only=True)
+        with self.assertRaises(ValueError):
+            convert_from_path(
+                "./tests/test.pdf", use_pdftocairo=True, paths_only=True
+            )
+        with open("./tests/test.pdf", "rb") as fh:
+            with self.assertRaises(ValueError):
+                convert_from_bytes(fh.read(), paths_only=True)
+
     # Test for issue #125
     @profile
     @unittest.skipIf(not POPPLER_INSTALLED, "Poppler is not installed")

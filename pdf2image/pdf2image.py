@@ -111,6 +111,9 @@ def convert_from_path(
     :rtype: List[Image.Image]
     """
 
+    if paths_only and output_folder is None:
+        raise ValueError("paths_only=True requires output_folder to be set")
+
     if use_pdftocairo and fmt == "ppm":
         fmt = "png"
 
